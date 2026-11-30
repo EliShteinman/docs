@@ -6,7 +6,7 @@ endpoint answering nothing, and readiness then follows the process rather than
 having to be inferred.
 
 Redis 8 carries the query engine in the base image the chart already deploys
-(redis:8.10.0-alpine), so this adds no image and no dependency -- the commands
+(redis:8.12.0), so this adds no image and no dependency -- the commands
 go out over resp.py, the RESP implementation the CLI proxy already ships.
 """
 

@@ -215,7 +215,7 @@ cli:
     image:
       registry: docker.io
       name: redis
-      tag: "8.10.0-alpine"
+      tag: "8.12.0"
       pullPolicy: IfNotPresent
     # Runs every command a reader types as a restricted user, so the shared
     # sandbox survives someone typing FLUSHALL. The rules and the reasoning are
@@ -376,7 +376,7 @@ search:
     image:
       registry: docker.io
       name: redis
-      tag: "8.10.0-alpine"
+      tag: "8.12.0"
       pullPolicy: IfNotPresent
     # Holds the whole index in memory. Measured at 141 MB resident after
     # indexing the full text of the 7,339 pages a full build produces

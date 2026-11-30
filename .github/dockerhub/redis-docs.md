@@ -74,7 +74,7 @@ for the version you took:
 | `a0533057932/redis-docs-search` | search (`search.enabled`) |
 | `a0533057932/redis-docs-cli` | the CLI playground (`cli.enabled`) |
 | `a0533057932/redis-docs-mirror` | the mirrored redis.io sections (`mirror.enabled`) |
-| `redis:8.10.0-alpine` | the Redis behind each of those two — the query engine search indexes into |
+| `redis:8.12.0` | the Redis behind each of those two — the query engine search indexes into |
 
 The chart itself travels the same way: `helm pull` it outside, then
 `helm push` the `.tgz` to the internal registry.

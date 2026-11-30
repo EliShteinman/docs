@@ -64,7 +64,7 @@ Four things to know before you run it:
 - **`cli` and `search` need the CLI image at 0.6.0 or newer.** The chart's default moved
   from the rolling `latest` to a pinned `0.6.0`; an older tag has no `search` module and
   the search pod crash-loops. `search` also needs its own Redis 8 image mirrored
-  (`redis:8.10.0-alpine`) — it is the query engine the index lives in.
+  (`redis:8.12.0`) — it is the query engine the index lives in.
 
 Rolling back to 1.x is a `helm rollback` and the image tag you were on before; no data
 lives in either pod.
@@ -460,9 +460,9 @@ A limit costs nothing until the container actually runs.
 | `a0533057932/redis-docs` | `<HASH>` / `latest` | 80 | Standard run with `docker run` (privileged) | Yes — one of the two |
 | `a0533057932/redis-docs` | `<HASH>-unprivileged` / `unprivileged` | 8080 | Kubernetes / OpenShift (non-root) | Yes — one of the two |
 | `a0533057932/redis-docs-cli` | `0.6.1` | 8090 | CLI playground proxy (Flask) | No — only if `cli.enabled=true` |
-| `redis` | `8.10.0-alpine` | 6379 | Redis sidecar for CLI playground | No — only if `cli.enabled=true` |
+| `redis` | `8.12.0` | 6379 | Redis sidecar for CLI playground | No — only if `cli.enabled=true` |
 | `a0533057932/redis-docs-search` | `0.1.0` | 8091 | Docs search API | No — only if `search.enabled=true` |
-| `redis` | `8.10.0-alpine` | 6380 | Redis holding the search index | No — only if `search.enabled=true` |
+| `redis` | `8.12.0` | 6380 | Redis holding the search index | No — only if `search.enabled=true` |
 | `a0533057932/redis-docs-mirror` | `<MIRROR>-unprivileged` / `unprivileged` | 8081 | The mirrored redis.io sections | No — only if `mirror.enabled=true` |
 
 > For Kubernetes/OpenShift use the `unprivileged` or `<HASH>-unprivileged` tag.
@@ -666,8 +666,8 @@ docker save a0533057932/redis-docs:unprivileged -o redis-docs.tar
 # CLI playground (optional)
 docker pull a0533057932/redis-docs-cli:0.6.1
 docker save a0533057932/redis-docs-cli:0.6.1 -o redis-docs-cli.tar
-docker pull redis:8.10.0-alpine
-docker save redis:8.10.0-alpine -o redis.tar
+docker pull redis:8.12.0
+docker save redis:8.12.0 -o redis.tar
 
 # The mirrored redis.io sections (optional)
 # Only if you want the blog, tutorials, customer stories, comparisons, solutions,
@@ -721,8 +721,8 @@ docker tag a0533057932/redis-docs-search:0.1.0 REGISTRY/redis-docs-search:0.1.0
 docker push REGISTRY/redis-docs-search:0.1.0
 
 docker load -i redis.tar
-docker tag redis:8.10.0-alpine REGISTRY/redis:8.10.0-alpine
-docker push REGISTRY/redis:8.10.0-alpine
+docker tag redis:8.12.0 REGISTRY/redis:8.12.0
+docker push REGISTRY/redis:8.12.0
 ```
 
 > Replace `REGISTRY` with your registry address, for example: `registry.internal.company.com`
@@ -842,7 +842,7 @@ kubectl port-forward svc/redis-docs 8080:80
 | `cli.redis.image.name` | `redis` | Redis sidecar image name |
 | `cli.redis.acl.enabled` | `true` | Run reader commands as a restricted Redis user (files/sandbox.acl) |
 | `cli.redis.acl.username` | `docsandbox` | The restricted user the proxy authenticates as |
-| `cli.redis.image.tag` | `8.10.0-alpine` | Redis sidecar image tag |
+| `cli.redis.image.tag` | `8.12.0` | Redis sidecar image tag |
 | `cli.redis.image.pullPolicy` | `IfNotPresent` | Redis image pull policy |
 | `cli.redis.resources` | requests: 50m/64Mi, limits: 200m/128Mi | Redis sidecar resources |
 | `mirror.enabled` | `false` | Deploy the mirrored redis.io sections (separate pod and image). Off leaves the documentation complete on its own |
@@ -876,7 +876,7 @@ kubectl port-forward svc/redis-docs 8080:80
 | `search.resources` | requests: 100m/128Mi, limits: 500m/512Mi | Search API resources |
 | `search.redis.image.registry` | `docker.io` | Search Redis image registry |
 | `search.redis.image.name` | `redis` | Search Redis image name |
-| `search.redis.image.tag` | `8.10.0-alpine` | Search Redis image tag — Redis 8 carries the query engine |
+| `search.redis.image.tag` | `8.12.0` | Search Redis image tag — Redis 8 carries the query engine |
 | `search.redis.image.pullPolicy` | `IfNotPresent` | Search Redis pull policy |
 | `search.redis.resources` | requests: 100m/512Mi, limits: 500m/1Gi | Search Redis resources; the index is held in memory |
 | `aiServices.litellm.enabled` | `false` | Enable LiteLLM endpoint (instead of external CloudFront) |

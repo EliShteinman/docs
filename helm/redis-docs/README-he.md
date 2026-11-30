@@ -59,7 +59,7 @@ helm upgrade redis-docs oci://registry-1.docker.io/a0533057932/redis-docs \
   לשדרג את שניהם יחד.
 - **‏`cli` ו-`search` דורשים image של CLI בגרסה 0.6.0 ומעלה.** ברירת המחדל של ה-chart
   עברה מ-`latest` המתגלגל ל-`0.6.0` מקובע; בתג ישן אין מודול `search` ופוד החיפוש קורס
-  בלולאה. ‏`search` דורש גם שתמרר את ה-Redis שלו (`redis:8.10.0-alpine`) — זה מנוע
+  בלולאה. ‏`search` דורש גם שתמרר את ה-Redis שלו (`redis:8.12.0`) — זה מנוע
   החיפוש שהאינדקס יושב בו.
 
 חזרה אחורה ל-1.x היא `helm rollback` ותג ה-image שהיית עליו; אין מידע שנשמר באף אחד
@@ -395,9 +395,9 @@ downloads:
 | `a0533057932/redis-docs` | `<HASH>` / `latest` | 80 | הרצה רגילה עם `docker run` (privileged) | כן — אחד מהשניים |
 | `a0533057932/redis-docs` | `<HASH>-unprivileged` / `unprivileged` | 8080 | Kubernetes / OpenShift (non-root) | כן — אחד מהשניים |
 | `a0533057932/redis-docs-cli` | `0.6.1` | 8090 | CLI playground proxy (Flask) | לא — רק אם `cli.enabled=true` |
-| `redis` | `8.10.0-alpine` | 6379 | Redis sidecar ל-CLI playground | לא — רק אם `cli.enabled=true` |
+| `redis` | `8.12.0` | 6379 | Redis sidecar ל-CLI playground | לא — רק אם `cli.enabled=true` |
 | `a0533057932/redis-docs-search` | `0.1.0` | 8091 | API החיפוש בדוקס | לא — רק אם `search.enabled=true` |
-| `redis` | `8.10.0-alpine` | 6380 | Redis שמחזיק את אינדקס החיפוש | לא — רק אם `search.enabled=true` |
+| `redis` | `8.12.0` | 6380 | Redis שמחזיק את אינדקס החיפוש | לא — רק אם `search.enabled=true` |
 | `a0533057932/redis-docs-mirror` | `<MIRROR>-unprivileged` / `unprivileged` | 8081 | הסקשנים הממוררים מ-redis.io | לא — רק אם `mirror.enabled=true` |
 
 > ל-Kubernetes/OpenShift השתמשו בתג `unprivileged` או `<HASH>-unprivileged`.
@@ -604,8 +604,8 @@ docker save a0533057932/redis-docs:unprivileged -o redis-docs.tar
 # CLI playground (אופציונלי)
 docker pull a0533057932/redis-docs-cli:0.6.1
 docker save a0533057932/redis-docs-cli:0.6.1 -o redis-docs-cli.tar
-docker pull redis:8.10.0-alpine
-docker save redis:8.10.0-alpine -o redis.tar
+docker pull redis:8.12.0
+docker save redis:8.12.0 -o redis.tar
 
 # חיפוש בדוקס (אופציונלי)
 # צריך Redis 8 משלו — מנוע השאילתות שהאינדקס יושב בו. את redis מושכים מהבלוק של ה-CLI
@@ -659,8 +659,8 @@ docker tag a0533057932/redis-docs-search:0.1.0 REGISTRY/redis-docs-search:0.1.0
 docker push REGISTRY/redis-docs-search:0.1.0
 
 docker load -i redis.tar
-docker tag redis:8.10.0-alpine REGISTRY/redis:8.10.0-alpine
-docker push REGISTRY/redis:8.10.0-alpine
+docker tag redis:8.12.0 REGISTRY/redis:8.12.0
+docker push REGISTRY/redis:8.12.0
 ```
 
 > החליפו `REGISTRY` בכתובת ה-registry שלכם, לדוגמה: `registry.internal.company.com`
@@ -780,7 +780,7 @@ kubectl port-forward svc/redis-docs 8080:80
 | `cli.redis.image.name` | `redis` | שם תמונת Redis sidecar |
 | `cli.redis.acl.enabled` | `true` | הרצת פקודות הקורא כמשתמש Redis מוגבל (files/sandbox.acl) |
 | `cli.redis.acl.username` | `docsandbox` | המשתמש המוגבל שהפרוקסי מזדהה כמותו |
-| `cli.redis.image.tag` | `8.10.0-alpine` | תג תמונת Redis sidecar |
+| `cli.redis.image.tag` | `8.12.0` | תג תמונת Redis sidecar |
 | `cli.redis.image.pullPolicy` | `IfNotPresent` | מדיניות משיכת תמונת Redis |
 | `cli.redis.resources` | requests: 50m/64Mi, limits: 200m/128Mi | משאבי Redis sidecar |
 | `mirror.enabled` | `false` | פריסת הסקשנים הממוררים (פוד ו-image נפרדים). כבוי משאיר את התיעוד שלם בפני עצמו |
@@ -814,7 +814,7 @@ kubectl port-forward svc/redis-docs 8080:80
 | `search.resources` | requests: 100m/128Mi, limits: 500m/512Mi | משאבי ה-API |
 | `search.redis.image.registry` | `docker.io` | registry של Redis לחיפוש |
 | `search.redis.image.name` | `redis` | שם ה-image של Redis לחיפוש |
-| `search.redis.image.tag` | `8.10.0-alpine` | תג — Redis 8 נושא את מנוע השאילתות |
+| `search.redis.image.tag` | `8.12.0` | תג — Redis 8 נושא את מנוע השאילתות |
 | `search.redis.image.pullPolicy` | `IfNotPresent` | מדיניות משיכה |
 | `search.redis.resources` | requests: 100m/512Mi, limits: 500m/1Gi | משאבי Redis לחיפוש; האינדקס יושב בזיכרון |
 | `aiServices.litellm.enabled` | `false` | הפעלת LiteLLM endpoint (במקום CloudFront חיצוני) |

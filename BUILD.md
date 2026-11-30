@@ -386,7 +386,7 @@ docker buildx imagetools inspect a0533057932/redis-docs-search:0.1.0 \
 >
 > `airgap-multibuild.sh` בונה רק את האתר ולא דוחף כלום, אז אין מה לשקף בו.
 
-> **ה-image של Redis** (`redis:8.10.0-alpine`) משרת גם את ה-playground וגם את החיפוש —
+> **ה-image של Redis** (`redis:8.12.0`) משרת גם את ה-playground וגם את החיפוש —
 > אותו image, שני פודים. אין מה לבנות; רק לוודא שהוא ממורר.
 
 ### שלב 4 — אימות deployment
