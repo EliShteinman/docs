@@ -37,8 +37,8 @@
     {{ if .Page.Store.Get "hasOtelMetrics" }}
     <link rel="stylesheet" href="{{ "css/otel-metrics.css" | relURL }}">
     {{ end }}
-    {{ $isIris := partial "is-iris-page.html" . }}
-    {{ if $isIris }}
+    {{ $darkTheme := partial "has-dark-theme.html" . }}
+    {{ if $darkTheme }}
     <link rel="stylesheet" href="{{ "css/iris-dark.css" | relURL }}">
     {{ end }}
 
@@ -61,7 +61,7 @@
     {{ end }}
     <script src='{{ "js/runtime-config.js" | relURL }}'></script>
   </head>
-  <body class="antialiased tracking-[-0.01em] bg-white w-full relative{{ if $isIris }} iris-dark{{ end }}">
+  <body class="antialiased tracking-[-0.01em] bg-white w-full relative{{ if $darkTheme }} iris-dark{{ end }}">
     <span id="page-top" class="absolute top-0"></span>
     {{ partial "ai-metadata-body.html" . }}
 
