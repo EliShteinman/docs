@@ -33,8 +33,8 @@ skopeo copy docker://a0533057932/redis-docs-mirror:<hash>-unprivileged \
             docker://registry.internal.company.com/redis-docs-mirror:<hash>-unprivileged
 skopeo copy docker://a0533057932/redis-docs-cli:0.6.1 \
             docker://registry.internal.company.com/redis-docs-cli:0.6.1
-skopeo copy docker://a0533057932/redis-docs-search:0.1.0 \
-            docker://registry.internal.company.com/redis-docs-search:0.1.0
+skopeo copy docker://a0533057932/redis-docs-search:0.1.1 \
+            docker://registry.internal.company.com/redis-docs-search:0.1.1
 
 # 2. שדרוג
 helm upgrade redis-docs oci://registry-1.docker.io/a0533057932/redis-docs \
@@ -45,7 +45,7 @@ helm upgrade redis-docs oci://registry-1.docker.io/a0533057932/redis-docs \
 
 ארבעה דברים שחשוב לדעת לפני שמריצים:
 
-- **התגים האלה לא קיימים עד שהגרסה הזו נבנית.** ‏`redis-docs-cli:0.6.1`, ‏`redis-docs-search:0.1.0` והתגים
+- **התגים האלה לא קיימים עד שהגרסה הזו נבנית.** ‏`redis-docs-cli:0.6.1`, ‏`redis-docs-search:0.1.1` והתגים
   `redis-docs-mirror:*-unprivileged` נוצרים בהרצה הראשונה של ה-workflow לגרסה הזו — כדאי
   לבדוק בסיכום ההרצה, או ב-Docker Hub, לפני שממררים אותם. פריסה מול תג שלא נדחף מסתיימת
   ב-ImagePullBackOff ולא במשהו יותר מסביר.
@@ -396,7 +396,7 @@ downloads:
 | `a0533057932/redis-docs` | `<HASH>-unprivileged` / `unprivileged` | 8080 | Kubernetes / OpenShift (non-root) | כן — אחד מהשניים |
 | `a0533057932/redis-docs-cli` | `0.6.1` | 8090 | CLI playground proxy (Flask) | לא — רק אם `cli.enabled=true` |
 | `redis` | `8.12.0` | 6379 | Redis sidecar ל-CLI playground | לא — רק אם `cli.enabled=true` |
-| `a0533057932/redis-docs-search` | `0.1.0` | 8091 | API החיפוש בדוקס | לא — רק אם `search.enabled=true` |
+| `a0533057932/redis-docs-search` | `0.1.1` | 8091 | API החיפוש בדוקס | לא — רק אם `search.enabled=true` |
 | `redis` | `8.12.0` | 6380 | Redis שמחזיק את אינדקס החיפוש | לא — רק אם `search.enabled=true` |
 | `a0533057932/redis-docs-mirror` | `<MIRROR>-unprivileged` / `unprivileged` | 8081 | הסקשנים הממוררים מ-redis.io | לא — רק אם `mirror.enabled=true` |
 
@@ -412,7 +412,7 @@ downloads:
 ### שימוש בסיסי
 
 ```bash
-helm install redis-docs redis-docs-3.2.1.tgz
+helm install redis-docs redis-docs-3.2.2.tgz
 ```
 
 ### התקנה עם קובץ values
@@ -420,7 +420,7 @@ helm install redis-docs redis-docs-3.2.1.tgz
 הדרך המומלצת - קובץ `values.yaml` מותאם:
 
 ```bash
-helm install redis-docs redis-docs-3.2.1.tgz -f my-values.yaml
+helm install redis-docs redis-docs-3.2.2.tgz -f my-values.yaml
 ```
 
 להלן דוגמה לתרחיש פריסה טיפוסי.
@@ -450,7 +450,7 @@ imagePullSecrets:
 # --- תמונה ראשית (דריסת תג ספציפי) ---
 image:
   name: redis-docs
-  tag: "fa01ef646-unprivileged"
+  tag: "d8d6e08b1-unprivileged"
 
 # --- Route (בחרו אחת מ-3 האפשרויות) ---
 
@@ -610,8 +610,8 @@ docker save redis:8.12.0 -o redis.tar
 # חיפוש בדוקס (אופציונלי)
 # צריך Redis 8 משלו — מנוע השאילתות שהאינדקס יושב בו. את redis מושכים מהבלוק של ה-CLI
 # playground, אם עוד לא.
-docker pull a0533057932/redis-docs-search:0.1.0
-docker save a0533057932/redis-docs-search:0.1.0 -o redis-docs-search.tar
+docker pull a0533057932/redis-docs-search:0.1.1
+docker save a0533057932/redis-docs-search:0.1.1 -o redis-docs-search.tar
 
 # הסקשנים הממוררים מ-redis.io (אופציונלי)
 # רק אם רוצים את הבלוג, המדריכים, סיפורי הלקוחות, ההשוואות, הפתרונות, עמודי הטכנולוגיה
@@ -624,13 +624,13 @@ docker save a0533057932/redis-docs-mirror:unprivileged -o redis-docs-mirror.tar
 
 ```bash
 helm package helm/redis-docs/
-# ייצור: redis-docs-3.2.1.tgz
+# ייצור: redis-docs-3.2.2.tgz
 ```
 
 ### שלב 3: העברת קבצים לרשת הסגורה
 
 העבירו את הקבצים הבאים:
-- `redis-docs-3.2.1.tgz`
+- `redis-docs-3.2.2.tgz`
 - `redis-docs.tar`
 - `redis-docs-cli.tar` (אופציונלי - CLI)
 - `redis-docs-search.tar` (אופציונלי - חיפוש)
@@ -655,8 +655,8 @@ docker tag a0533057932/redis-docs-cli:0.6.1 REGISTRY/redis-docs-cli:0.6.1
 docker push REGISTRY/redis-docs-cli:0.6.1
 
 docker load -i redis-docs-search.tar
-docker tag a0533057932/redis-docs-search:0.1.0 REGISTRY/redis-docs-search:0.1.0
-docker push REGISTRY/redis-docs-search:0.1.0
+docker tag a0533057932/redis-docs-search:0.1.1 REGISTRY/redis-docs-search:0.1.1
+docker push REGISTRY/redis-docs-search:0.1.1
 
 docker load -i redis.tar
 docker tag redis:8.12.0 REGISTRY/redis:8.12.0
@@ -668,13 +668,13 @@ docker push REGISTRY/redis:8.12.0
 ## עדכון גרסה
 
 ```bash
-helm upgrade redis-docs redis-docs-3.2.1.tgz -f my-values.yaml
+helm upgrade redis-docs redis-docs-3.2.2.tgz -f my-values.yaml
 ```
 
 או עם דריסת ערך בודד:
 
 ```bash
-helm upgrade redis-docs redis-docs-3.2.1.tgz -f my-values.yaml \
+helm upgrade redis-docs redis-docs-3.2.2.tgz -f my-values.yaml \
   --set image.tag=NEW_TAG
 ```
 
@@ -794,7 +794,7 @@ kubectl port-forward svc/redis-docs 8080:80
 | `search.securityContext.capabilities.drop` | `[ALL]` | הרשאות Linux שמוסרות (חיפוש) |
 | `search.image.registry` | `a0533057932` | registry של image ה-API |
 | `search.image.name` | `redis-docs-search` | שם ה-image של API החיפוש |
-| `search.image.tag` | `0.1.0` | תג ה-image. ה-workflow של airgap-build מעלה אותו בכל שינוי ב-`helm/search` או ב-`helm/common` |
+| `search.image.tag` | `0.1.1` | תג ה-image. ה-workflow של airgap-build מעלה אותו בכל שינוי ב-`helm/search` או ב-`helm/common` |
 | `search.image.pullPolicy` | `IfNotPresent` | מדיניות משיכת ה-image. בטוח כי התג מקובע; מי שמחזיר את התג ל-`latest` צריך `Always` |
 | `search.logLevel` | `INFO` | רמת לוג של שירות החיפוש |
 | `search.rateLimit.enabled` | `false` | הגבלת קצב לכתובת לקוח בודדת. כבוי כברירת מחדל: המודאל שולח בקשה בכל הקשה, ומשרד מאחורי כתובת יציאה אחת נראה כלקוח אחד |

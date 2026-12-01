@@ -305,7 +305,7 @@ search:
   image:
     registry: a0533057932
     name: redis-docs-search
-    tag: "0.1.0"
+    tag: "0.1.1"
     pullPolicy: IfNotPresent
   logLevel: INFO
   # gunicorn threads. A search is one round trip to a Redis in the same pod,

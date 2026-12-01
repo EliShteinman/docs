@@ -35,8 +35,8 @@ skopeo copy docker://a0533057932/redis-docs-mirror:<hash>-unprivileged \
             docker://registry.internal.company.com/redis-docs-mirror:<hash>-unprivileged
 skopeo copy docker://a0533057932/redis-docs-cli:0.6.1 \
             docker://registry.internal.company.com/redis-docs-cli:0.6.1
-skopeo copy docker://a0533057932/redis-docs-search:0.1.0 \
-            docker://registry.internal.company.com/redis-docs-search:0.1.0
+skopeo copy docker://a0533057932/redis-docs-search:0.1.1 \
+            docker://registry.internal.company.com/redis-docs-search:0.1.1
 
 # 2. Upgrade
 helm upgrade redis-docs oci://registry-1.docker.io/a0533057932/redis-docs \
@@ -48,7 +48,7 @@ helm upgrade redis-docs oci://registry-1.docker.io/a0533057932/redis-docs \
 Four things to know before you run it:
 
 - **These tags do not exist until this release is built.** `redis-docs-cli:0.6.1`,
-  `redis-docs-search:0.1.0` and the `redis-docs-mirror:*-unprivileged` tags are
+  `redis-docs-search:0.1.1` and the `redis-docs-mirror:*-unprivileged` tags are
   produced by the first run of the build workflow for this version — check the run
   summary, or Docker Hub, before you mirror them. Deploying against a tag that was never pushed is an ImagePullBackOff and
   nothing more informative.
@@ -461,7 +461,7 @@ A limit costs nothing until the container actually runs.
 | `a0533057932/redis-docs` | `<HASH>-unprivileged` / `unprivileged` | 8080 | Kubernetes / OpenShift (non-root) | Yes — one of the two |
 | `a0533057932/redis-docs-cli` | `0.6.1` | 8090 | CLI playground proxy (Flask) | No — only if `cli.enabled=true` |
 | `redis` | `8.12.0` | 6379 | Redis sidecar for CLI playground | No — only if `cli.enabled=true` |
-| `a0533057932/redis-docs-search` | `0.1.0` | 8091 | Docs search API | No — only if `search.enabled=true` |
+| `a0533057932/redis-docs-search` | `0.1.1` | 8091 | Docs search API | No — only if `search.enabled=true` |
 | `redis` | `8.12.0` | 6380 | Redis holding the search index | No — only if `search.enabled=true` |
 | `a0533057932/redis-docs-mirror` | `<MIRROR>-unprivileged` / `unprivileged` | 8081 | The mirrored redis.io sections | No — only if `mirror.enabled=true` |
 
@@ -477,7 +477,7 @@ A limit costs nothing until the container actually runs.
 ### Basic usage
 
 ```bash
-helm install redis-docs redis-docs-3.2.1.tgz
+helm install redis-docs redis-docs-3.2.2.tgz
 ```
 
 ### Installation with a values file
@@ -485,7 +485,7 @@ helm install redis-docs redis-docs-3.2.1.tgz
 The recommended approach - a custom `values.yaml` file:
 
 ```bash
-helm install redis-docs redis-docs-3.2.1.tgz -f my-values.yaml
+helm install redis-docs redis-docs-3.2.2.tgz -f my-values.yaml
 ```
 
 Below is an example of a typical deployment scenario.
@@ -515,7 +515,7 @@ imagePullSecrets:
 # --- Main image (specific tag override) ---
 image:
   name: redis-docs
-  tag: "fa01ef646-unprivileged"
+  tag: "d8d6e08b1-unprivileged"
 
 # --- Route (choose one of the 3 options) ---
 
@@ -678,21 +678,21 @@ docker save a0533057932/redis-docs-mirror:unprivileged -o redis-docs-mirror.tar
 # Docs search (optional)
 # Needs its own Redis 8 — the query engine the index lives in. Pull redis from the
 # CLI playground block if you have not already.
-docker pull a0533057932/redis-docs-search:0.1.0
-docker save a0533057932/redis-docs-search:0.1.0 -o redis-docs-search.tar
+docker pull a0533057932/redis-docs-search:0.1.1
+docker save a0533057932/redis-docs-search:0.1.1 -o redis-docs-search.tar
 ```
 
 ### Step 2: Package the Helm chart
 
 ```bash
 helm package helm/redis-docs/
-# Produces: redis-docs-3.2.1.tgz
+# Produces: redis-docs-3.2.2.tgz
 ```
 
 ### Step 3: Transfer files to the air-gapped network
 
 Transfer the following files:
-- `redis-docs-3.2.1.tgz`
+- `redis-docs-3.2.2.tgz`
 - `redis-docs.tar`
 - `redis-docs-cli.tar` (optional - CLI)
 - `redis-docs-search.tar` (optional - search)
@@ -717,8 +717,8 @@ docker tag a0533057932/redis-docs-cli:0.6.1 REGISTRY/redis-docs-cli:0.6.1
 docker push REGISTRY/redis-docs-cli:0.6.1
 
 docker load -i redis-docs-search.tar
-docker tag a0533057932/redis-docs-search:0.1.0 REGISTRY/redis-docs-search:0.1.0
-docker push REGISTRY/redis-docs-search:0.1.0
+docker tag a0533057932/redis-docs-search:0.1.1 REGISTRY/redis-docs-search:0.1.1
+docker push REGISTRY/redis-docs-search:0.1.1
 
 docker load -i redis.tar
 docker tag redis:8.12.0 REGISTRY/redis:8.12.0
@@ -730,13 +730,13 @@ docker push REGISTRY/redis:8.12.0
 ## Version Upgrade
 
 ```bash
-helm upgrade redis-docs redis-docs-3.2.1.tgz -f my-values.yaml
+helm upgrade redis-docs redis-docs-3.2.2.tgz -f my-values.yaml
 ```
 
 Or with a single value override:
 
 ```bash
-helm upgrade redis-docs redis-docs-3.2.1.tgz -f my-values.yaml \
+helm upgrade redis-docs redis-docs-3.2.2.tgz -f my-values.yaml \
   --set image.tag=NEW_TAG
 ```
 
@@ -856,7 +856,7 @@ kubectl port-forward svc/redis-docs 8080:80
 | `search.securityContext.capabilities.drop` | `[ALL]` | Linux capabilities dropped (search) |
 | `search.image.registry` | `a0533057932` | Search API image registry |
 | `search.image.name` | `redis-docs-search` | Search API image name |
-| `search.image.tag` | `0.1.0` | Search API image tag. The airgap-build workflow bumps it whenever `helm/search` or `helm/common` changes |
+| `search.image.tag` | `0.1.1` | Search API image tag. The airgap-build workflow bumps it whenever `helm/search` or `helm/common` changes |
 | `search.image.pullPolicy` | `IfNotPresent` | Search API image pull policy. Safe because the tag is pinned; set it to `Always` if you move the tag back to `latest` |
 | `search.logLevel` | `INFO` | Log level for the search service |
 | `search.rateLimit.enabled` | `false` | Limit how fast one client address may query the search endpoint. Off by default: the modal sends a request per keystroke, and an office behind one egress address is one client |
