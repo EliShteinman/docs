@@ -56,6 +56,10 @@ dist/
 
 # Claude Code per-machine memory store (belongs in ~/.claude, never committed)
 /.claude/projects/
+
+# CodeGraph local index
+/.codegraph/
+
 # Work files of build/errors/update_errors.py
 /.errors-update/
 
@@ -63,3 +67,4 @@ dist/
 # build/staging_changed_lines.py)
 /staging-changed-pages
 /staging-changed-lines.json
+
