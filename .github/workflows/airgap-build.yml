@@ -9,7 +9,9 @@ name: Airgap Build & Push
 # Phases:
 #   1. setup           discover versions, emit matrix JSON, compute meta
 #   2a. build_latest   one Hugo run with all version dirs removed
-#   2b. build_versions matrix of N jobs (one per <product, version>)
+#   2b. build_versions matrix of N jobs (one per <product, version>); a
+#                      version whose build is in the build cache repository
+#                      is fetched from there instead of built
 #   3. assemble        merge per-build artifacts, ndjson, gzip
 #   4. docker          minimal nginx image, push to DockerHub
 #   4b. cli_image      CLI proxy image, built and pushed only when
@@ -52,6 +54,13 @@ on:
           normal builds.
         type: string
         default: ''
+      rebuild_versions:
+        description: >-
+          Build every older version again instead of fetching the ones the
+          build cache repository already has (build/version_build_key.py says
+          what a version's key holds). The new builds replace the cached ones.
+        type: boolean
+        default: false
       mirror_image:
         description: >-
           Mirror image -- redis.io's marketing site, from the pages committed
@@ -81,7 +90,10 @@ env:
   CLI_REPO: a0533057932/redis-docs-cli
   SEARCH_REPO: a0533057932/redis-docs-search
   MIRROR_REPO: a0533057932/redis-docs-mirror
+  BUILD_CACHE_REPO: a0533057932/redis-docs-build-cache
   HUGO_VERSION: 0.143.1
+  ORAS_VERSION: 1.4.0
+  ORAS_SHA256: d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1
 
 jobs:
   # =========================================================================
@@ -99,6 +111,7 @@ jobs:
       priv_tags: ${{ steps.meta.outputs.priv_tags }}
       unpriv_tags: ${{ steps.meta.outputs.unpriv_tags }}
       matrix: ${{ steps.matrix.outputs.matrix }}
+      plan: ${{ steps.plan.outputs.plan }}
       k8s_versions: ${{ steps.matrix.outputs.k8s }}
       rs_versions: ${{ steps.matrix.outputs.rs }}
       redisvl_versions: ${{ steps.matrix.outputs.redisvl }}
@@ -201,6 +214,94 @@ jobs:
           echo "matrix=$(cat matrix.json)" >> "$GITHUB_OUTPUT"
           echo "Matrix entries: $(jq 'length' matrix.json)"
           jq -r '.[] | "  - \(.name)"' matrix.json
+
+      # Each older version gets a key from what its pages are made from
+      # (build/version_build_key.py, which airgap-multibuild.sh shares). Its
+      # build is fetched from $BUILD_CACHE_REPO when a tag with that key is
+      # there, and built and pushed there otherwise. The build logic in the key
+      # is the build_versions job below, so a change anywhere else in this
+      # file keeps every key. A lookup Docker Hub doesn't answer is a build.
+      - name: Plan version builds against the build cache
+        id: plan
+        env:
+          K8S: ${{ steps.matrix.outputs.k8s }}
+          RS: ${{ steps.matrix.outputs.rs }}
+          REDISVL: ${{ steps.matrix.outputs.redisvl }}
+          RDI: ${{ steps.matrix.outputs.rdi }}
+          REBUILD: ${{ inputs.rebuild_versions }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$K8S"     > kubernetes-versions
+          printf '%s\n' "$RS"      > rs-versions
+          printf '%s\n' "$REDISVL" > redisvl-versions
+          printf '%s\n' "$RDI"     > rdi-versions
+
+          awk '/^  build_versions:$/ {on=1} /^  assemble:$/ {on=0} on' \
+            .github/workflows/airgap-build.yml > /tmp/version-build-job
+          if ! grep -q '^  build_versions:$' /tmp/version-build-job; then
+            echo "::error::The build_versions job was not found in airgap-build.yml, so its build logic can't enter the keys."
+            exit 1
+          fi
+
+          python3 -m build.version_build_key --root . --matrix matrix.json \
+            --extra kubernetes-versions --extra rs-versions \
+            --extra redisvl-versions --extra rdi-versions \
+            --extra /tmp/version-build-job \
+            --extra build/doc_links.py --extra build/doc_links.json \
+            --extra build/generate_version_sitemap.py \
+            --salt "hugo=$HUGO_VERSION" > keyed.json
+
+          AUTH=()
+          if JWT=$(jq -n --arg u "$DOCKERHUB_USERNAME" --arg p "$DOCKERHUB_TOKEN" \
+                     '{username: $u, password: $p}' \
+                   | curl -sS --fail-with-body -X POST https://hub.docker.com/v2/users/login/ \
+                       -H 'Content-Type: application/json' -d @- \
+                   | jq -er .token); then
+            AUTH=(-H "Authorization: JWT $JWT")
+          else
+            echo "::warning::Docker Hub login failed; looking the cached builds up without it."
+          fi
+          cached_on_hub() {
+            local code
+            code=$(curl -s --retry 3 -o /dev/null -w '%{http_code}' ${AUTH[@]+"${AUTH[@]}"} \
+              "https://hub.docker.com/v2/repositories/$BUILD_CACHE_REPO/tags/$1") || true
+            case "$code" in
+              200) echo true ;;
+              404) echo false ;;
+              *) echo "::warning::Docker Hub answered $code for $BUILD_CACHE_REPO:$1; building it." >&2
+                 echo false ;;
+            esac
+          }
+
+          : > plan.jsonl
+          while IFS= read -r entry; do
+            name=$(jq -r .name <<<"$entry")
+            key=$(jq -r '.key // ""' <<<"$entry")
+            tag=""
+            cached=false
+            if [ -n "$key" ]; then
+              tag="$name-$key"
+              if [ "$REBUILD" != true ]; then
+                cached=$(cached_on_hub "$tag")
+              fi
+            fi
+            jq -c --arg tag "$tag" --argjson cached "$cached" \
+              '. + {cache_tag: $tag, cached: $cached}' <<<"$entry" >> plan.jsonl
+          done < <(jq -c '.[]' keyed.json)
+          jq -cs . plan.jsonl > plan.json
+          echo "plan=$(cat plan.json)" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Version builds"
+            echo ""
+            echo "- Fetched from \`$BUILD_CACHE_REPO\`: $(jq '[.[] | select(.cached)] | length' plan.json)"
+            echo "- Built and cached: $(jq '[.[] | select((.cached | not) and .cache_tag != "")] | length' plan.json)"
+            echo "- Built, no key: $(jq '[.[] | select(.cache_tag == "")] | length' plan.json)"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+          jq -r '.[] | "  \(if .cached then "fetch" else "build" end) \(.name) \(.cache_tag)"' plan.json
 
       - name: Write build plan
         env:
@@ -481,7 +582,7 @@ jobs:
   # Phase 2b: build_versions — matrix of N parallel jobs, one per version.
   # =========================================================================
   build_versions:
-    name: "2b. Build ${{ matrix.name }}"
+    name: "2b. ${{ matrix.cached && 'Fetch' || 'Build' }} ${{ matrix.name }}"
     needs: setup
     runs-on: ubuntu-24.04
     permissions:
@@ -491,22 +592,28 @@ jobs:
       fail-fast: true
       max-parallel: 15
       matrix:
-        include: ${{ fromJSON(needs.setup.outputs.matrix) }}
+        include: ${{ fromJSON(needs.setup.outputs.plan) }}
     steps:
+      # A version the build cache has (matrix.cached) skips everything up to
+      # "Fetch the cached build": it needs no checkout, tools or Hugo run.
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        if: ${{ !matrix.cached }}
         with:
           fetch-depth: 0
 
       - name: Install Hugo
+        if: ${{ !matrix.cached }}
         run: |
           wget -qO /tmp/hugo.deb \
             "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_extended_${HUGO_VERSION}_linux-amd64.deb"
           sudo dpkg -i /tmp/hugo.deb
 
       - name: Install system deps
+        if: ${{ !matrix.cached }}
         run: sudo apt-get install -y --no-install-recommends python3-venv rsync gawk
 
       - name: Restore node_modules
+        if: ${{ !matrix.cached }}
         id: cache-npm
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae  # v5.0.5
         with:
@@ -514,10 +621,11 @@ jobs:
           key: npm-${{ runner.os }}-${{ hashFiles('package.json', 'package-lock.json') }}
 
       - name: npm install (cache miss)
-        if: steps.cache-npm.outputs.cache-hit != 'true'
+        if: ${{ !matrix.cached && steps.cache-npm.outputs.cache-hit != 'true' }}
         run: npm install --no-audit --no-fund
 
       - name: Restore python venv
+        if: ${{ !matrix.cached }}
         id: cache-pip
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae  # v5.0.5
         with:
@@ -525,7 +633,7 @@ jobs:
           key: pip-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
 
       - name: pip install (cache miss)
-        if: steps.cache-pip.outputs.cache-hit != 'true'
+        if: ${{ !matrix.cached && steps.cache-pip.outputs.cache-hit != 'true' }}
         run: |
           python3 -m venv ./venv
           ./venv/bin/pip install --quiet -r requirements.txt
@@ -540,6 +648,7 @@ jobs:
       # release, which no hash here can see; a new release lands the next time
       # the key changes.
       - name: Restore examples + data/examples.json
+        if: ${{ !matrix.cached }}
         id: cache-examples
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae  # v5.0.5
         with:
@@ -549,7 +658,7 @@ jobs:
           key: components-${{ runner.os }}-${{ hashFiles('Makefile', 'build/**', 'data/components/**', 'local_examples/**') }}
 
       - name: make components (cache miss)
-        if: steps.cache-examples.outputs.cache-hit != 'true'
+        if: ${{ !matrix.cached && steps.cache-examples.outputs.cache-hit != 'true' }}
         env:
           PRIVATE_ACCESS_TOKEN: ${{ secrets.PRIVATE_ACCESS_TOKEN }}
         run: |
@@ -562,12 +671,13 @@ jobs:
       # steps_commands rather than appending, so it reruns over the restored
       # file and the commands foldout follows the current pages.
       - name: Refresh example CLI commands from markdown (cache hit)
-        if: steps.cache-examples.outputs.cache-hit == 'true'
+        if: ${{ !matrix.cached && steps.cache-examples.outputs.cache-hit == 'true' }}
         run: |
           export PATH="$PWD/venv/bin:$PATH"
           python3 build/enrich_examples_from_markdown.py
 
       - name: Write version-files
+        if: ${{ !matrix.cached }}
         env:
           K8S: ${{ needs.setup.outputs.k8s_versions }}
           RS: ${{ needs.setup.outputs.rs_versions }}
@@ -580,6 +690,7 @@ jobs:
           printf '%s\n' "$RDI"     > rdi-versions
 
       - name: Apply airgap pre-snapshot patches
+        if: ${{ !matrix.cached }}
         run: |
           set -euo pipefail
           python3 <<'PYEOF'
@@ -627,39 +738,8 @@ jobs:
           sed -i 's#baseURL = "https://redis.io"#baseURL = "/"#g' config.toml
           sed -i 's/timeout="75"/timeout="600"/' config.toml
 
-      # Cache key for this version: hash THIS version's content + shared Hugo
-      # inputs + workflow file. Other versions' content does NOT enter the key.
-      - name: Compute cache key
-        id: key
-        env:
-          PRODUCT: ${{ matrix.product }}
-          VERSION: ${{ matrix.version }}
-        run: |
-          set -euo pipefail
-          {
-            find "content/$PRODUCT/$VERSION" -type f -print0 | sort -z | xargs -0 sha256sum
-            for d in layouts assets data static i18n; do
-              [ -d "$d" ] && find "$d" -type f -print0 \
-                | sort -z | xargs -0 sha256sum
-            done
-            for f in config.toml postcss.config.js tailwind.config.js package-lock.json; do
-              [ -f "$f" ] && sha256sum "$f"
-            done
-            cat kubernetes-versions rs-versions redisvl-versions rdi-versions
-            sha256sum .github/workflows/airgap-build.yml
-            printf 'product=%s version=%s\n' "$PRODUCT" "$VERSION"
-          } | sha256sum | awk '{print $1}' | cut -c1-16 > /tmp/key
-          echo "key=$(cat /tmp/key)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore Hugo output cache
-        id: cache-hugo
-        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae  # v5.0.5
-        with:
-          path: output
-          key: hugo-${{ matrix.name }}-${{ steps.key.outputs.key }}
-
-      - name: Build version (cache miss)
-        if: steps.cache-hugo.outputs.cache-hit != 'true'
+      - name: Build version
+        if: ${{ !matrix.cached }}
         env:
           PRODUCT: ${{ matrix.product }}
           VERSION: ${{ matrix.version }}
@@ -729,11 +809,10 @@ jobs:
             echo "::warning::Unresolved links (href=\"/content/...\") in the $PRODUCT $VERSION pages above, also broken on redis.io"
           fi
 
-      # Runs unconditionally (not gated on cache-miss): output/sitemap.xml is
-      # present either way, since the whole `output` dir is what gets cached.
       # Mirrors upstream's generate_version_sitemap.py (DOC-6979 / #3818) --
       # same script, ported here because it isn't wired into this workflow.
       - name: Generate version sitemap subtree
+        if: ${{ !matrix.cached }}
         env:
           PRODUCT: ${{ matrix.product }}
           VERSION: ${{ matrix.version }}
@@ -748,6 +827,7 @@ jobs:
       # sitemap.xml (NOT part of the served tree -- assemble merges it into the
       # published sitemap.xml, it never lands under public/$PRODUCT/$VERSION/).
       - name: Stage output as artifact
+        if: ${{ !matrix.cached }}
         env:
           PRODUCT: ${{ matrix.product }}
           VERSION: ${{ matrix.version }}
@@ -762,12 +842,62 @@ jobs:
           cp /tmp/version-sitemap/sitemap.xml /tmp/stage/sitemap/sitemap.xml
           tar -czf /tmp/out.tar.gz -C /tmp/stage output sitemap
 
+      # The cache holds the same out.tar.gz this job uploads below, as an OCI
+      # artifact tagged <name>-<key> (see "Plan version builds against the
+      # build cache"), so assemble gets the same file either way.
+      - name: Install oras
+        if: ${{ matrix.cache_tag != '' }}
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl -sSfL -o /tmp/oras.tar.gz \
+            "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz"
+          echo "$ORAS_SHA256  /tmp/oras.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/oras-bin
+          tar -xzf /tmp/oras.tar.gz -C /tmp/oras-bin oras
+          echo /tmp/oras-bin >> "$GITHUB_PATH"
+          printf '%s' "$DOCKERHUB_TOKEN" \
+            | /tmp/oras-bin/oras login docker.io -u "$DOCKERHUB_USERNAME" --password-stdin
+
+      - name: Fetch the cached build
+        if: ${{ matrix.cached }}
+        env:
+          TAG: ${{ matrix.cache_tag }}
+          PRODUCT: ${{ matrix.product }}
+          VERSION: ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+          oras pull "docker.io/$BUILD_CACHE_REPO:$TAG" -o /tmp/cached
+          mv /tmp/cached/out.tar.gz /tmp/out.tar.gz
+          listing=$(tar -tzf /tmp/out.tar.gz)
+          for wanted in "output/$PRODUCT/$VERSION/" sitemap/sitemap.xml; do
+            if ! grep -q "^\(\./\)\?$wanted" <<<"$listing"; then
+              echo "::error::$BUILD_CACHE_REPO:$TAG has no $wanted. Run again with rebuild_versions to replace it."
+              exit 1
+            fi
+          done
+
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         with:
           name: build-${{ matrix.name }}
           path: /tmp/out.tar.gz
           retention-days: 1
           compression-level: 0
+
+      # A failed push costs the next run a build of this version, nothing more.
+      - name: Save the build in the build cache
+        if: ${{ !matrix.cached && matrix.cache_tag != '' }}
+        continue-on-error: true
+        env:
+          TAG: ${{ matrix.cache_tag }}
+        run: |
+          set -euo pipefail
+          cd /tmp
+          oras push "docker.io/$BUILD_CACHE_REPO:$TAG" \
+            --artifact-type application/vnd.redis-docs.version-build.v1 \
+            out.tar.gz:application/vnd.redis-docs.version-build.tar+gzip
 
       - *cancel_run_on_failure
 
