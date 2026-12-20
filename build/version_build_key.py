@@ -63,6 +63,7 @@ SHARED_FILES = (
     "data/doc_bundles.json",
 )
 
+EMBED_MD_ARG = re.compile(r"\{\{[<%]\s*embed-md\s+\"?([^\s\">]+)")
 SHORTCODE_CALL = re.compile(r"\{\{[<%]\s*/?\s*([A-Za-z0-9_][A-Za-z0-9_./-]*)")
 PARTIAL_CALL = re.compile(r"\bpartial(?:Cached)?\s+(\"[^\"]*\"|\S+)")
 DATA_READ = re.compile(r"(?:\bsite|\.Site|\bhugo)\.Data\b")
@@ -171,17 +172,32 @@ class TemplateReader:
 class VersionInputs:
     files: set[str]
     shortcodes: set[str]
+    unresolved_embed: str | None
+
+
+def embed_names(path: Path) -> tuple[str, str]:
+    return path.name, path.stem
+
+
+def resolves_to_embed(argument: str, embeds: list[Path]) -> bool:
+    wanted = Path(argument).name
+    return any(wanted in embed_names(p) for p in embeds)
 
 
 def version_inputs(
     root: Path, product: str, version: str, embeds: list[Path]
 ) -> VersionInputs:
     """The version's own files, the embeds they name (transitively), and the
-    shortcodes all of those call."""
+    shortcodes all of those call.
+
+    An embed is named by its file name or, since embed-md looks it up as a
+    page, by its name without the extension. An embed-md argument that names
+    no embed may name any page, so it leaves the version without a key."""
     pending = files_under(root, f"content/{product}/{version}")
     files: set[str] = set()
     shortcodes: set[str] = set()
-    unclaimed = {p: p.name for p in embeds}
+    unresolved: str | None = None
+    unclaimed = {p: embed_names(p) for p in embeds}
     while pending:
         path = pending.pop()
         name = rel(root, path)
@@ -190,11 +206,16 @@ def version_inputs(
         files.add(name)
         text = read_text(path)
         shortcodes |= shortcode_names(text)
-        named = [p for p, base in unclaimed.items() if base in text]
+        for argument in EMBED_MD_ARG.findall(text):
+            if unresolved is None and not resolves_to_embed(argument, embeds):
+                unresolved = (
+                    f"{name} embeds {argument}, which is no file in content/embeds"
+                )
+        named = [p for p, names in unclaimed.items() if any(n in text for n in names)]
         for p in named:
             del unclaimed[p]
         pending.extend(named)
-    return VersionInputs(files, shortcodes)
+    return VersionInputs(files, shortcodes, unresolved)
 
 
 class KeyMaker:
@@ -231,6 +252,8 @@ class KeyMaker:
         inputs = version_inputs(self.root, product, version, self.embeds)
         if not inputs.files:
             return None, f"content/{product}/{version} has no files"
+        if inputs.unresolved_embed:
+            return None, inputs.unresolved_embed
         files = set(inputs.files)
         for name in sorted(inputs.shortcodes):
             template = self.templates.shortcode(name)

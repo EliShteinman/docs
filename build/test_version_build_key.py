@@ -147,6 +147,28 @@ def test_a_new_embed_named_by_no_page_keeps_the_key(
     assert key_of(tree) == before
 
 
+def test_an_embed_named_without_its_extension_enters_the_key(tree: Path) -> None:
+    write(
+        tree,
+        f"content/{PRODUCT}/{VERSION}/cert.md",
+        '{{< embed-md "webhook-cert" >}}\n',
+    )
+    write(tree, "content/embeds/webhook-cert.md", "first\n")
+    first = key_of(tree)
+    write(tree, "content/embeds/webhook-cert.md", "second\n")
+    assert key_of(tree) != first
+
+
+def test_an_embed_md_argument_that_names_no_embed_leaves_no_key(tree: Path) -> None:
+    write(
+        tree,
+        f"content/{PRODUCT}/{VERSION}/ref.md",
+        '{{< embed-md "/operate/rs/some-page" >}}\n',
+    )
+    key, why = KeyMaker(tree, [], []).key(PRODUCT, VERSION)
+    assert key is None and "no file in content/embeds" in why
+
+
 def test_a_change_to_an_extra_file_changes_the_key(tree: Path) -> None:
     extra = tree / "rs-versions"
     first = key_of(tree, [extra])
