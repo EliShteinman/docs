@@ -23,29 +23,20 @@ readonly FINAL=/tmp/public-final
 readonly CACHE_ROOT=/var/cache/airgap-versions
 mkdir -p "$CACHE_ROOT"
 
-# Hash everything that affects rendering for a given (product, version):
-# the version's own content, shared layouts, data, top-level configs, and
-# the script itself. Identical inputs → identical key → cache reuse.
+# The key of one version's build: what its pages are made from (see
+# build/version_build_key.py, shared with .github/workflows/airgap-build.yml),
+# plus every product's version list and this script. Empty when the version
+# can't be cached; it is then built on every run and not stored.
 compute_version_cache_key() {
-  local product_path=$1
-  local version=$2
-  {
-    [ -d "$SNAPSHOT/content/$product_path/$version" ] && \
-      find "$SNAPSHOT/content/$product_path/$version" -type f -print0 | sort -z | xargs -0 sha256sum
-    find "$SNAPSHOT/layouts" -type f -print0 | sort -z | xargs -0 sha256sum
-    [ -d "$SNAPSHOT/data" ] && \
-      find "$SNAPSHOT/data" -type f -print0 | sort -z | xargs -0 sha256sum
-    for f in config.toml postcss.config.js tailwind.config.js package-lock.json; do
-      [ -f "$SNAPSHOT/$f" ] && sha256sum "$SNAPSHOT/$f"
-    done
-    sha256sum "$SITE/airgap-multibuild.sh"
-    # cache_schema=2: bumped once, deliberately, to bust every pre-existing
-    # cache entry the moment this script starts writing sitemap.xml into the
-    # cache dir (see build_version). Without this, an old entry from before
-    # that change would cache-hit, skip the sitemap generation, and fail on
-    # the missing $cache_dir/sitemap.xml with no rebuild to fall back to.
-    printf 'product=%s version=%s cache_schema=2\n' "$product_path" "$version"
-  } 2>/dev/null | sha256sum | cut -c1-16
+  python3 "$SNAPSHOT/build/version_build_key.py" --root "$SNAPSHOT" \
+    --product "$1" --version "$2" \
+    --extra /tmp/version-lists/kubernetes-versions \
+    --extra /tmp/version-lists/rs-versions \
+    --extra /tmp/version-lists/redisvl-versions \
+    --extra /tmp/version-lists/rdi-versions \
+    --extra "$SITE/airgap-multibuild.sh" \
+    --extra "$SNAPSHOT/build/generate_version_sitemap.py" \
+    --salt "hugo=$(hugo version)"
 }
 
 cd "$SITE"
@@ -157,6 +148,12 @@ echo "    RS:         $(echo "$RS_VERSIONS" | tr '\n' ' ')"
 echo "    RedisVL:    $(echo "$REDISVL_VERSIONS" | tr '\n' ' ')"
 echo "    RDI:        $(echo "$RDI_VERSIONS" | tr '\n' ' ')"
 
+mkdir -p /tmp/version-lists
+echo "$K8S_VERSIONS"     > /tmp/version-lists/kubernetes-versions
+echo "$RS_VERSIONS"      > /tmp/version-lists/rs-versions
+echo "$REDISVL_VERSIONS" > /tmp/version-lists/redisvl-versions
+echo "$RDI_VERSIONS"     > /tmp/version-lists/rdi-versions
+
 # ---- Helpers -----------------------------------------------------------------
 write_version_files() {
   echo "$K8S_VERSIONS"     > "$SITE/kubernetes-versions"
@@ -217,7 +214,7 @@ build_version() {
   local pp_slug="${product_path//\//-}"
   local cache_dir="$CACHE_ROOT/${pp_slug}-v${version}-${cache_key}"
 
-  if [ -d "$cache_dir/version" ]; then
+  if [ -n "$cache_key" ] && [ -d "$cache_dir/version" ]; then
     echo ">>> [CACHE HIT] ${product_path} v${version} (key=${cache_key})"
     mkdir -p "$FINAL/$product_path"
     rm -rf "$FINAL/$product_path/$version"
@@ -233,7 +230,7 @@ build_version() {
     return
   fi
 
-  echo ">>> [CACHE MISS] Building ${product_path} v${version} (key=${cache_key})"
+  echo ">>> [CACHE MISS] Building ${product_path} v${version} (key=${cache_key:-none})"
   reset_workspace
   cd "$SITE"
 
@@ -342,6 +339,11 @@ build_version() {
       cp -an "$SITE/public/$d/." "$FINAL/$d/"
     fi
   done
+
+  if [ -z "$cache_key" ]; then
+    rm -rf "$SITE/public"
+    return
+  fi
 
   # Save the fresh build to the per-version cache so the next build with the
   # same inputs is a cache hit. We use a temp dir + atomic rename so a build
